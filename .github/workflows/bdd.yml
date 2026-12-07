@@ -1,0 +1,83 @@
+name: BDD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 9 * * 1' # toda segunda: avisa se algum defeito do ParaBank deixar de reproduzir
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bdd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    name: Lint, tipos e rastreabilidade
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Rastreabilidade (features x casos x defeitos)
+        run: npm run docs:verificar
+
+  cenarios:
+    name: Cenários no ParaBank
+    needs: qualidade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      parabank:
+        # Mesma imagem que a máquina local extrai (scripts/parabank-local.mjs): manifesto linux/amd64 de 2026-11-19
+        image: parasoft/parabank@sha256:672b4a11ae50adc072a151993da977a32330a6eaf5d10816b7612bf5b81743e0
+        ports: ['8080:8080']
+    env:
+      PARABANK_URL: http://127.0.0.1:8080/parabank
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Base zerada e configuração conferida → Cucumber → verificador (controles passam, @defeito falha no Então)
+      - name: Cenários
+        run: npm test
+      - name: Guardar relatório
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: relatorio-cucumber
+          path: relatorio
+          retention-days: 30
+      - name: Preparar GitHub Pages
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: relatorio
+
+  publicar:
+    name: Publicar a documentação viva no GitHub Pages
+    needs: cenarios
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

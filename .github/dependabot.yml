@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      ferramentas:
+        patterns: ["@cucumber/*", "@playwright/*", "eslint*", "typescript*", "@eslint/*", "tsx"]
+    ignore:
+      # TypeScript 7 ainda não é suportado pelo typescript-eslint (a 8.74 exige typescript <6.1).
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
